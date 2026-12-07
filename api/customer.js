@@ -61,6 +61,18 @@ function sanitizeEmail(contactValue) {
   return `${clean}@contact.adriencardot.fr`;
 }
 
+function estSpam(contact, fields) {
+  // Champ piège rempli (invisible pour un humain)
+  if (fields.cf_site_web) return true;
+  const entreprise = String(fields['Quelle entreprise représentez-vous ?'] || '').trim();
+  // Nom d'entreprise en lettres tirées au hasard (« YRVUvrsSHmtxYebKF »)
+  if (/^[A-Za-z]{12,}$/.test(entreprise) && (entreprise.slice(1).match(/[A-Z]/g) || []).length >= 3) return true;
+  // Adresse Gmail truffée de points (« a.b.uh.a.v.ef.e.9.4@gmail.com »)
+  const c = String(contact).trim();
+  if (/@gmail\.com$/i.test(c) && (c.split('@')[0].match(/\./g) || []).length >= 3) return true;
+  return false;
+}
+
 module.exports = async function handler(req, res) {
   cors(req, res);
   if (req.method === 'OPTIONS') return res.status(200).end();
@@ -72,8 +84,11 @@ module.exports = async function handler(req, res) {
     if (typeof body === 'string') {
       try { body = JSON.parse(body); } catch (e) { return res.status(400).json({ error: 'Invalid JSON' }); }
     }
-    const { contact, fields, source } = body;
+    const { contact, fields = {}, source } = body;
     if (!contact) return res.status(400).json({ error: 'Missing contact field' });
+
+    // Anti-spam : on répond « ok » sans rien créer, pour ne rien apprendre au robot
+    if (estSpam(contact, fields)) return res.status(200).json({ ok: true });
 
     const email = sanitizeEmail(contact);
     const tags = ['contact-form', source || 'homepage'].filter(Boolean);
